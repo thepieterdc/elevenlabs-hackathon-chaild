@@ -19,7 +19,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
   try {
     const audioBuffer = await synthesizeSpeech(text, profile.ageRange);
 
-    return new Response(audioBuffer, {
+    return new Response(audioBuffer as unknown as BodyInit, {
       headers: {
         "Content-Type": "audio/mpeg",
         "Content-Length": audioBuffer.length.toString(),

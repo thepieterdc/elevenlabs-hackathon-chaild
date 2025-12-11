@@ -75,3 +75,38 @@ export async function streamSpeech(
 
   return audioStream;
 }
+
+export async function transcribeAudio(audioBuffer: Buffer): Promise<string> {
+  try {
+    console.log("Starting transcription, buffer size:", audioBuffer.length);
+
+    const result = await elevenlabs.speechToText.convert({
+      file: audioBuffer,
+      modelId: "scribe_v2",
+      languageCode: "en", // Specify English for better accuracy
+    });
+
+    console.log("STT result:", JSON.stringify(result, null, 2));
+
+    // Handle different response types
+    if ('text' in result) {
+      return result.text;
+    } else if ('channels' in result && Array.isArray(result.channels)) {
+      // Multichannel response - combine all channels
+      return result.channels.map(channel => channel.text).join(' ');
+    }
+
+    throw new Error("Unexpected response format from STT");
+  } catch (error) {
+    console.error("Error transcribing audio - Full error:", error);
+    if (error instanceof Error) {
+      console.error("Error name:", error.name);
+      console.error("Error message:", error.message);
+      console.error("Error stack:", error.stack);
+    }
+
+    // Try to extract more details from the error
+    const errorDetails = error instanceof Error ? error.message : String(error);
+    throw new Error(`Failed to transcribe audio: ${errorDetails}`);
+  }
+}

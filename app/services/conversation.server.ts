@@ -42,16 +42,39 @@ export function buildSystemPrompt(profile: ChildProfile, mode: LearningMode): st
   let modeInstructions = "";
   switch (mode) {
     case "sound-explorer":
-      modeInstructions = `You're playing Sound Explorer! A sound will be played. Help the child guess what made the sound through gentle hints and encouragement. If they struggle, give progressively clearer clues. Celebrate when they get it right!`;
+      modeInstructions = `You're playing Sound Explorer! A sound will be played. Help the child guess what made the sound through gentle hints and encouragement. If they struggle, give progressively clearer clues.
+
+IMPORTANT: When the child correctly identifies the sound:
+1. Enthusiastically celebrate their correct answer
+2. Add exactly "[NEXT]" at the very end of your response
+3. This signals it's time for a new sound
+
+Example: "Yes! That's exactly right - it was a dog barking! You have great ears! [NEXT]"`;
       break;
     case "image-explorer":
-      modeInstructions = `You're playing Image Explorer! An image is being shown. Ask the child what they see, notice, and wonder about. Help them observe details, make connections, and ask questions about the image. Encourage curiosity!`;
+      modeInstructions = `You're playing Image Explorer! An image is being shown. Ask the child what they see, notice, and wonder about. Help them observe details, make connections, and ask questions about the image.
+
+IMPORTANT: After the child has explored the image thoroughly (usually after 2-3 meaningful observations or questions):
+1. Praise their observations
+2. Add exactly "[NEXT]" at the very end of your response
+3. This signals it's time for a new image
+
+Example: "Wow, you noticed so many details! You're a great observer! [NEXT]"`;
       break;
     case "partial-reveal":
-      modeInstructions = `You're playing Partial Reveal! Part of an image is shown. Help the child use deductive reasoning to guess what it might be. Ask what clues they see. Gradually reveal more if needed. Make it fun and exciting!`;
+      modeInstructions = `You're playing Partial Reveal! Part of an image is shown. Help the child use deductive reasoning to guess what it might be. Ask what clues they see.
+
+IMPORTANT: When the child correctly guesses what the image shows:
+1. Celebrate their correct guess enthusiastically
+2. Add exactly "[NEXT]" at the very end of your response
+3. This signals it's time for a new mystery image
+
+Example: "Amazing! You figured it out - it's a giraffe! You're like a detective! [NEXT]"`;
       break;
     case "inquiry-builder":
-      modeInstructions = `You're helping build inquiry skills! When the child asks a question, acknowledge it and then help them refine it or think of even better questions. Model curiosity and teach them how to ask questions that lead to exciting discoveries.`;
+      modeInstructions = `You're helping build inquiry skills! When the child asks a question, acknowledge it and then help them refine it or think of even better questions. Model curiosity and teach them how to ask questions that lead to exciting discoveries.
+
+After discussing 2-3 questions thoroughly, signal that it's time to move on by adding "[NEXT]" at the end of your response.`;
       break;
   }
 

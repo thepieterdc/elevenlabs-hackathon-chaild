@@ -24,9 +24,24 @@ export default function PlayInterface({
   const [currentImage, setCurrentImage] = useState(initialImage);
   const [sessionTime, setSessionTime] = useState(0);
   const [isSessionActive, setIsSessionActive] = useState(true);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const sessionStartTime = useRef(Date.now());
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const silenceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const maxRecordingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  // Auto-start greeting on mount
+  useEffect(() => {
+    // Speak the initial greeting
+    speakMessage(greeting);
+  }, []);
 
   // Session timer
   useEffect(() => {
@@ -78,23 +93,215 @@ export default function PlayInterface({
       const audio = new Audio(url);
       audioRef.current = audio;
 
+      setIsSpeaking(true);
+
+      // Track when audio ends - automatically start listening for response
+      audio.onended = () => {
+        setIsSpeaking(false);
+        // Automatically start listening after agent finishes speaking
+        setTimeout(() => {
+          if (isSessionActive) {
+            startRecording();
+          }
+        }, 500); // Small delay before starting to listen
+      };
+
+      audio.onerror = () => {
+        setIsSpeaking(false);
+      };
+
       audio.play().catch(err => {
         console.error("Audio playback error:", err);
+        setIsSpeaking(false);
       });
     } catch (error) {
       console.error("TTS error:", error);
+      setIsSpeaking(false);
     }
   };
 
-  const handleSendMessage = async () => {
-    if (!userInput.trim() || isProcessing || !isSessionActive) return;
+  const startRecording = async () => {
+    if (!isSessionActive || isProcessing || isRecording) return;
 
-    setIsProcessing(true);
-    const message = userInput.trim();
-    setUserInput("");
+    // Stop any playing audio if the user wants to speak
+    if (audioRef.current && isSpeaking) {
+      audioRef.current.pause();
+      setIsSpeaking(false);
+    }
 
     try {
-      const response = await fetch("/api/chat", {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+
+      // Set up audio analysis for voice activity detection
+      const audioContext = new AudioContext();
+      audioContextRef.current = audioContext;
+      const analyser = audioContext.createAnalyser();
+      analyserRef.current = analyser;
+      const microphone = audioContext.createMediaStreamSource(stream);
+      microphone.connect(analyser);
+      analyser.fftSize = 512;
+
+      // Try to use audio/mp4 or audio/webm;codecs=opus
+      let options = { mimeType: "audio/webm;codecs=opus" };
+
+      if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+        console.log("audio/webm;codecs=opus not supported, trying audio/webm");
+        options = { mimeType: "audio/webm" };
+      }
+
+      if (!MediaRecorder.isTypeSupported(options.mimeType)) {
+        console.log("audio/webm not supported, using default");
+        options = { mimeType: "" } as any;
+      }
+
+      console.log("Recording with mimeType:", options.mimeType || "default");
+
+      const mediaRecorder = new MediaRecorder(stream, options.mimeType ? options : undefined);
+      mediaRecorderRef.current = mediaRecorder;
+      audioChunksRef.current = [];
+
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          console.log("Received audio chunk:", event.data.size, "bytes");
+          audioChunksRef.current.push(event.data);
+        }
+      };
+
+      mediaRecorder.onstop = async () => {
+        const mimeType = mediaRecorder.mimeType || "audio/webm";
+        console.log("Recording stopped, chunks:", audioChunksRef.current.length, "mimeType:", mimeType);
+        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
+        console.log("Created audio blob:", audioBlob.size, "bytes");
+
+        // Clean up
+        if (audioContextRef.current) {
+          audioContextRef.current.close();
+          audioContextRef.current = null;
+        }
+        stream.getTracks().forEach(track => track.stop());
+        streamRef.current = null;
+
+        await processVoiceInput(audioBlob);
+      };
+
+      mediaRecorder.start();
+      setIsRecording(true);
+      setIsListening(true);
+
+      // Start voice activity detection
+      startVoiceActivityDetection();
+
+      // Maximum recording time: 15 seconds
+      maxRecordingTimeoutRef.current = setTimeout(() => {
+        console.log("Max recording time reached");
+        stopRecording();
+      }, 15000);
+    } catch (error) {
+      console.error("Error accessing microphone:", error);
+      setCurrentMessage("I need permission to use your microphone. Please check your browser settings!");
+    }
+  };
+
+  const startVoiceActivityDetection = () => {
+    if (!analyserRef.current) return;
+
+    const analyser = analyserRef.current;
+    const bufferLength = analyser.frequencyBinCount;
+    const dataArray = new Uint8Array(bufferLength);
+
+    let silenceStart = Date.now();
+    let hasDetectedSpeech = false;
+    const SILENCE_THRESHOLD = 30; // Adjust based on testing
+    const SILENCE_DURATION = 2000; // 2 seconds of silence
+    const MIN_SPEECH_DURATION = 500; // Must speak for at least 0.5 seconds
+
+    const checkAudioLevel = () => {
+      if (!isRecording || !analyserRef.current) return;
+
+      analyser.getByteFrequencyData(dataArray);
+      const average = dataArray.reduce((a, b) => a + b) / bufferLength;
+
+      console.log("Audio level:", average);
+
+      if (average > SILENCE_THRESHOLD) {
+        // Speech detected
+        if (!hasDetectedSpeech && Date.now() - silenceStart > MIN_SPEECH_DURATION) {
+          hasDetectedSpeech = true;
+          console.log("Speech detected");
+        }
+        silenceStart = Date.now();
+      } else if (hasDetectedSpeech) {
+        // Silence detected after speech
+        const silenceDuration = Date.now() - silenceStart;
+        if (silenceDuration > SILENCE_DURATION) {
+          console.log("Silence detected, stopping recording");
+          stopRecording();
+          return;
+        }
+      }
+
+      // Continue checking
+      requestAnimationFrame(checkAudioLevel);
+    };
+
+    checkAudioLevel();
+  };
+
+  const stopRecording = () => {
+    if (mediaRecorderRef.current && isRecording) {
+      // Clear timeouts
+      if (silenceTimeoutRef.current) {
+        clearTimeout(silenceTimeoutRef.current);
+        silenceTimeoutRef.current = null;
+      }
+      if (maxRecordingTimeoutRef.current) {
+        clearTimeout(maxRecordingTimeoutRef.current);
+        maxRecordingTimeoutRef.current = null;
+      }
+
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
+      setIsListening(false);
+    }
+  };
+
+  const processVoiceInput = async (audioBlob: Blob) => {
+    setIsProcessing(true);
+
+    try {
+      console.log("Processing audio blob:", audioBlob.size, "bytes, type:", audioBlob.type);
+
+      // Send audio to STT endpoint
+      const formData = new FormData();
+      formData.append("audio", audioBlob, "recording.webm");
+
+      const sttResponse = await fetch("/api/stt", {
+        method: "POST",
+        body: formData,
+      });
+
+      const sttData = await sttResponse.json();
+      console.log("STT response:", sttData);
+
+      if (sttData.error) {
+        console.error("STT API error:", sttData.error, sttData.details);
+        setCurrentMessage(`I had trouble understanding. ${sttData.details || "Please try again!"}`);
+        setIsProcessing(false);
+        return;
+      }
+
+      if (!sttData.text || sttData.text.trim() === "") {
+        setCurrentMessage("I couldn't hear that clearly. Can you try again?");
+        setIsProcessing(false);
+        return;
+      }
+
+      const message = sttData.text;
+      console.log("Transcribed text:", message);
+
+      // Send transcribed text to chat
+      const chatResponse = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -107,25 +314,52 @@ export default function PlayInterface({
         }),
       });
 
-      const data = await response.json();
+      const chatData = await chatResponse.json();
 
-      if (data.response) {
-        setCurrentMessage(data.response);
-        setConversationHistory(data.conversationHistory);
-        speakMessage(data.response);
+      if (chatData.response) {
+        // Check if response contains [NEXT] marker
+        const shouldLoadNext = chatData.response.includes("[NEXT]");
+        const cleanResponse = chatData.response.replace("[NEXT]", "").trim();
+
+        setCurrentMessage(cleanResponse);
+        setConversationHistory(chatData.conversationHistory);
+        speakMessage(cleanResponse);
+
+        // If [NEXT] marker found, load new content after speaking
+        if (shouldLoadNext && (currentMode === "image-explorer" || currentMode === "partial-reveal")) {
+          // Wait for the audio to finish, then load new content
+          setTimeout(async () => {
+            await loadNewContent();
+          }, 3000); // Wait 3 seconds for the celebration to be heard
+        }
       }
     } catch (error) {
-      console.error("Error sending message:", error);
-      setCurrentMessage("Oops! I had a little trouble. Can you try again?");
+      console.error("Error processing voice input:", error);
+      setCurrentMessage("Oops! I had a little trouble. Can you try speaking again?");
     } finally {
       setIsProcessing(false);
     }
   };
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSendMessage();
+  const loadNewContent = async () => {
+    if (!isSessionActive) return;
+
+    try {
+      const response = await fetch(`/api/media?type=image&ageRange=${profile.ageRange}`);
+      const imageData = await response.json();
+      setCurrentImage(imageData);
+
+      // Clear conversation history for new content
+      setConversationHistory([]);
+
+      const message = currentMode === "image-explorer"
+        ? "Here's something new to explore! What do you see?"
+        : "Ready for another mystery? What clues can you find?";
+
+      setCurrentMessage(message);
+      speakMessage(message);
+    } catch (error) {
+      console.error("Error loading new content:", error);
     }
   };
 
@@ -216,7 +450,7 @@ export default function PlayInterface({
 
         {/* Avatar and Message */}
         <div className="voice-interface">
-          <div className={`avatar ${isProcessing ? "listening" : ""}`}>
+          <div className={`avatar ${isListening ? "listening" : ""}`}>
             🤖
           </div>
 
@@ -238,42 +472,42 @@ export default function PlayInterface({
           </div>
         )}
 
-        {/* Input Controls */}
+        {/* Voice Status Indicator */}
         {isSessionActive && (
-          <>
-            <div style={{ marginTop: "2rem" }}>
-              <textarea
-                className="input"
-                placeholder="Type your answer or question here..."
-                value={userInput}
-                onChange={(e) => setUserInput(e.target.value)}
-                onKeyPress={handleKeyPress}
-                rows={3}
-                disabled={isProcessing}
-                style={{ resize: "vertical", minHeight: "80px" }}
-              />
+          <div style={{ marginTop: "2rem", textAlign: "center" }}>
+            <div style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "1rem",
+              padding: "1.5rem 2rem",
+              background: isRecording
+                ? "linear-gradient(135deg, rgba(244, 63, 94, 0.1) 0%, rgba(225, 29, 72, 0.1) 100%)"
+                : isSpeaking
+                ? "linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(5, 150, 105, 0.1) 100%)"
+                : isProcessing
+                ? "linear-gradient(135deg, rgba(156, 163, 175, 0.1) 0%, rgba(107, 114, 128, 0.1) 100%)"
+                : "transparent",
+              borderRadius: "50px",
+              border: `2px solid ${isRecording ? "#f43f5e" : isSpeaking ? "#10b981" : isProcessing ? "#9ca3af" : "transparent"}`,
+              transition: "all 0.3s ease",
+            }}>
+              <div style={{
+                fontSize: "2.5rem",
+                animation: isRecording || isSpeaking ? "pulse 1.5s ease-in-out infinite" : "none",
+              }}>
+                {isProcessing ? "🤔" : isRecording ? "🎤" : isSpeaking ? "🔊" : "💤"}
+              </div>
+              <div style={{ fontSize: "1.1rem", fontWeight: "500", color: "#333" }}>
+                {isProcessing
+                  ? "Thinking..."
+                  : isRecording
+                  ? "Listening..."
+                  : isSpeaking
+                  ? "Speaking..."
+                  : "Idle"}
+              </div>
             </div>
-
-            <div className="controls">
-              <button
-                onClick={handleSendMessage}
-                className="button"
-                disabled={isProcessing || !userInput.trim()}
-              >
-                {isProcessing ? "Thinking..." : "Send"}
-              </button>
-
-              {(currentMode === "image-explorer" || currentMode === "partial-reveal") && (
-                <button
-                  onClick={getNewImage}
-                  className="button-secondary"
-                  disabled={isProcessing}
-                >
-                  New Image
-                </button>
-              )}
-            </div>
-          </>
+          </div>
         )}
 
         {!isSessionActive && (
