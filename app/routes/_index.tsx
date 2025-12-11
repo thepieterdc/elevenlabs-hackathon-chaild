@@ -201,6 +201,14 @@ export default function Index() {
         setSoundMode(false);
         return 'Entering picture mode!';
       },
+      go_back: () => {
+        logEvent('clientToolCalled', { toolName: 'go_back' });
+        setCurrentGame(null);
+        setSoundMode(false);
+        setPictureMode(false);
+        setCurrentAnimalEmoji(null);
+        return 'Returning to main menu!';
+      },
       getRandomAnimalName: generateAnimal,
       showAnimalEmoji: ({ animal }: { animal?: string }) => {
         if (!animal) {
