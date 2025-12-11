@@ -202,7 +202,8 @@ export const ANIMAL_EMOJIS: Record<string, string> = {
  * @param animalName - Name of the animal
  * @returns The emoji string for the animal, or undefined if not found
  */
-export function getAnimalEmoji(animalName: string): string | undefined {
+export function getAnimalEmoji(animalName: string | undefined): string | undefined {
+  if (!animalName) return undefined;
   return ANIMAL_EMOJIS[animalName.toLowerCase()];
 }
 
