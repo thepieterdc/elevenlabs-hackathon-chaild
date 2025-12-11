@@ -3,10 +3,23 @@ import { useCallback, useState } from "react";
 
 export default function Index() {
   const [started, setStarted] = useState(false);
+  const [gameStarted, setGameStarted] = useState(false);
+  const [childAge, setChildAge] = useState(4);
 
   const conversation = useConversation({
-    onConnect: () => console.log("Connected to ElevenLabs"),
-    onDisconnect: () => console.log("Disconnected"),
+    onConnect: () => {
+      console.log("Connected to ElevenLabs");
+      setGameStarted(true);
+
+      // Send age context to the agent
+      setTimeout(() => {
+        conversation.sendUserMessage(`Child's age is ${childAge} years old`);
+      }, 500);
+    },
+    onDisconnect: () => {
+      console.log("Disconnected");
+      setGameStarted(false);
+    },
     onError: (error) => console.error("Conversation error:", error),
     onMessage: (message) => console.log("Message:", message),
   });
@@ -15,8 +28,8 @@ export default function Index() {
     try {
       setStarted(true);
 
-      // Get signed URL from our API
-      const response = await fetch("/api/conversation");
+      // Get signed URL from our API with age parameter
+      const response = await fetch(`/api/conversation?age=${childAge}`);
       const data = await response.json();
 
       if (data.signedUrl) {
@@ -28,7 +41,7 @@ export default function Index() {
       console.error("Failed to start quiz:", error);
       setStarted(false);
     }
-  }, [conversation]);
+  }, [conversation, childAge]);
 
   const stopQuiz = useCallback(async () => {
     await conversation.endSession();
@@ -51,56 +64,140 @@ export default function Index() {
         background: "white",
         borderRadius: "30px",
         padding: "60px 40px",
-        maxWidth: "500px",
+        maxWidth: "600px",
         width: "100%",
         textAlign: "center",
         boxShadow: "0 20px 60px rgba(0,0,0,0.3)"
       }}>
+        <div style={{
+          fontSize: "64px",
+          marginBottom: "10px"
+        }}>
+          🐾
+        </div>
+
         <h1 style={{
           fontSize: "48px",
-          margin: "0 0 20px 0",
+          margin: "0 0 10px 0",
           color: "#667eea"
         }}>
-          chAIld Quiz
+          Animal Sounds Quiz
         </h1>
 
         <p style={{
-          fontSize: "24px",
+          fontSize: "20px",
           color: "#666",
-          marginBottom: "40px"
+          marginBottom: "30px",
+          lineHeight: "1.6"
         }}>
-          Talk and answer fun questions!
+          {!started
+            ? "Listen to animal sounds and guess who makes them!"
+            : gameStarted
+              ? "Listen carefully and say the animal's name!"
+              : "Getting ready..."}
         </p>
 
         {!started ? (
-          <button
-            onClick={startQuiz}
-            style={{
-              fontSize: "32px",
-              padding: "20px 60px",
-              background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
-              color: "white",
-              border: "none",
-              borderRadius: "50px",
-              cursor: "pointer",
-              fontWeight: "bold",
-              boxShadow: "0 10px 30px rgba(102, 126, 234, 0.4)",
-              transition: "transform 0.2s"
-            }}
-            onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.05)"}
-            onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"}
-          >
-            Start Quiz! 🎤
-          </button>
+          <>
+            <div style={{
+              background: "#f8f9ff",
+              borderRadius: "20px",
+              padding: "25px",
+              marginBottom: "20px",
+              fontSize: "16px",
+              color: "#555"
+            }}>
+              <div style={{ fontWeight: "bold", marginBottom: "15px", color: "#667eea", fontSize: "18px" }}>
+                Child's Age
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: "20px", marginBottom: "10px" }}>
+                <span style={{ fontSize: "36px", fontWeight: "bold", color: "#667eea", minWidth: "60px" }}>
+                  {childAge}
+                </span>
+                <input
+                  type="range"
+                  min="3"
+                  max="8"
+                  value={childAge}
+                  onChange={(e) => setChildAge(parseInt(e.target.value))}
+                  style={{
+                    flex: 1,
+                    height: "8px",
+                    borderRadius: "4px",
+                    outline: "none",
+                    background: `linear-gradient(to right, #667eea 0%, #667eea ${((childAge - 3) / 5) * 100}%, #ddd ${((childAge - 3) / 5) * 100}%, #ddd 100%)`,
+                    cursor: "pointer",
+                    accentColor: "#667eea"
+                  }}
+                />
+                <span style={{ fontSize: "14px", color: "#999", minWidth: "80px" }}>
+                  years old
+                </span>
+              </div>
+              <div style={{ fontSize: "14px", color: "#999", textAlign: "center" }}>
+                {childAge <= 4 ? "Simple animals & sounds" : childAge <= 6 ? "More variety & challenges" : "Complex animals & patterns"}
+              </div>
+            </div>
+
+            <div style={{
+              background: "#f8f9ff",
+              borderRadius: "20px",
+              padding: "20px",
+              marginBottom: "30px",
+              fontSize: "16px",
+              color: "#555",
+              textAlign: "left"
+            }}>
+              <div style={{ fontWeight: "bold", marginBottom: "10px", color: "#667eea" }}>
+                How to play:
+              </div>
+              <div style={{ marginBottom: "8px" }}>🔊 Listen to the animal sound</div>
+              <div style={{ marginBottom: "8px" }}>🗣️ Say what animal you think it is</div>
+              <div style={{ marginBottom: "8px" }}>⭐ Get points for correct answers!</div>
+            </div>
+
+            <button
+              onClick={startQuiz}
+              style={{
+                fontSize: "32px",
+                padding: "20px 60px",
+                background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+                color: "white",
+                border: "none",
+                borderRadius: "50px",
+                cursor: "pointer",
+                fontWeight: "bold",
+                boxShadow: "0 10px 30px rgba(102, 126, 234, 0.4)",
+                transition: "transform 0.2s"
+              }}
+              onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.05)"}
+              onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"}
+            >
+              Start Playing! 🎮
+            </button>
+          </>
         ) : (
           <div>
             <div style={{
-              fontSize: "24px",
+              background: gameStarted ? "#e8f5e9" : "#fff3e0",
+              borderRadius: "20px",
+              padding: "30px",
               marginBottom: "30px",
-              color: "#667eea",
-              fontWeight: "bold"
+              border: `3px solid ${gameStarted ? "#4caf50" : "#ff9800"}`
             }}>
-              {status === "connected" ? "🎤 Listening..." : "Connecting..."}
+              <div style={{
+                fontSize: "48px",
+                marginBottom: "15px"
+              }}>
+                {gameStarted ? "🎤" : "⏳"}
+              </div>
+              <div style={{
+                fontSize: "24px",
+                fontWeight: "bold",
+                color: gameStarted ? "#2e7d32" : "#e65100"
+              }}>
+                {status === "connected" ? "Listening for your answer..." : "Connecting..."}
+              </div>
             </div>
 
             <button
@@ -117,18 +214,10 @@ export default function Index() {
                 boxShadow: "0 10px 30px rgba(255, 107, 107, 0.4)"
               }}
             >
-              Stop Quiz
+              End Game
             </button>
           </div>
         )}
-
-        <div style={{
-          marginTop: "40px",
-          fontSize: "18px",
-          color: "#999"
-        }}>
-          {status === "connected" && "Speak clearly and have fun!"}
-        </div>
       </div>
     </div>
   );
