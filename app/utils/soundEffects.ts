@@ -184,3 +184,34 @@ export function preloadSoundEffects(soundNames: string[]): void {
   });
 }
 
+/**
+ * Map of animal names to their emoji representations
+ */
+export const ANIMAL_EMOJIS: Record<string, string> = {
+  cat: '🐱',
+  dog: '🐶',
+  donkey: '🫏',
+  elephant: '🐘',
+  owl: '🦉',
+  snake: '🐍',
+  whale: '🐋',
+};
+
+/**
+ * Get the emoji for a specific animal
+ * @param animalName - Name of the animal
+ * @returns The emoji string for the animal, or undefined if not found
+ */
+export function getAnimalEmoji(animalName: string): string | undefined {
+  return ANIMAL_EMOJIS[animalName.toLowerCase()];
+}
+
+/**
+ * Get a random animal name from the available animals
+ * @returns A random animal name
+ */
+export function getRandomAnimalName(): string {
+  const animals = getAnimalNames();
+  return animals[Math.floor(Math.random() * animals.length)];
+}
+

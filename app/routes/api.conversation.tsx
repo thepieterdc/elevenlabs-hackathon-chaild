@@ -13,9 +13,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
     throw new Error("ELEVENLABS_AGENT_ID environment variable is required");
   }
 
-  // Get age from query parameters
+  // Get age and mode from query parameters
   const url = new URL(request.url);
   const age = url.searchParams.get("age") || "4";
+  const mode = url.searchParams.get("mode") || "none";
 
   const client = new ElevenLabsClient({ apiKey });
 
@@ -23,9 +24,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
     // Get signed URL for the agent
     const response = await client.conversationalAi.conversations.getSignedUrl({
       agentId,
-      // Pass age as metadata that the agent can use
+      // Pass age and mode as metadata that the agent can use
       metadata: {
         childAge: age,
+        mode: mode,
         difficulty: parseInt(age) <= 4 ? "simple" : parseInt(age) <= 6 ? "medium" : "complex"
       }
     });

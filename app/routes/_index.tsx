@@ -1,11 +1,13 @@
 import { useConversation } from "@elevenlabs/react";
 import { useCallback, useState, useEffect } from "react";
-import { 
-  playAnimalSound, 
+import {
+  playAnimalSound,
   getAnimalNames,
   playRandomAnimalSoundAsync,
   playAnimalSoundAsync,
-  waitForAudioToFinish
+  waitForAudioToFinish,
+  getAnimalEmoji,
+  getRandomAnimalName as generateAnimal
 } from "~/utils/soundEffects";
 
 // Centralized logging for all ElevenLabs events
@@ -16,16 +18,16 @@ const logEvent = (eventName: string, data?: any) => {
     event: eventName,
     data: data || null
   };
-  
+
   console.log(`[ElevenLabs Event] ${eventName}`, logEntry);
-  
+
   // Store in window for easy access in console
   if (typeof window !== 'undefined') {
     if (!window.elevenLabsLogs) {
       window.elevenLabsLogs = [];
     }
     window.elevenLabsLogs.push(logEntry);
-    
+
     // Keep only last 100 logs to prevent memory issues
     if (window.elevenLabsLogs.length > 100) {
       window.elevenLabsLogs.shift();
@@ -46,6 +48,8 @@ export default function Index() {
   const [childAge, setChildAge] = useState(4);
   const [conversationVolume, setConversationVolume] = useState(1.0);
   const [soundMode, setSoundMode] = useState(false);
+  const [pictureMode, setPictureMode] = useState(false);
+  const [currentAnimalEmoji, setCurrentAnimalEmoji] = useState<{ animal: string; emoji: string } | null>(null);
   const [isPaused, setIsPaused] = useState(false);
 
   const conversation = useConversation({
@@ -64,12 +68,12 @@ export default function Index() {
     },
     onMessage: (message) => {
       logEvent('onMessage', { message, messageType: typeof message });
-      
+
       // Check if agent is signaling mode switch through messages
       const messageText = typeof message === 'string' ? message.toLowerCase() : '';
-      
+
       // Detect explicit mode switches from agent
-      if (messageText.includes('entering sound mode') || 
+      if (messageText.includes('entering sound mode') ||
           messageText.includes('switching to sound') ||
           messageText.includes('sound mode activated')) {
         setSoundMode(true);
@@ -77,7 +81,7 @@ export default function Index() {
       }
     },
     onAudio: (audioData) => {
-      logEvent('onAudio', { 
+      logEvent('onAudio', {
         hasData: !!audioData,
         dataType: typeof audioData,
         dataLength: audioData?.length || 0
@@ -104,13 +108,13 @@ export default function Index() {
     },
     onToolCall: async (toolName: string, parameters: any) => {
       logEvent('onToolCall', { toolName, parameters });
-      
+
       // Detect when agent switches to sound mode
       if (toolName === 'enterSoundMode') {
         setSoundMode(true);
         logEvent('soundModeActivated', { source: 'toolCall', toolName });
       }
-      
+
       // Also detect when playAnimalSound is called as an indicator
       if (toolName === 'playAnimalSound' && !soundMode) {
         setSoundMode(true);
@@ -126,11 +130,28 @@ export default function Index() {
       enterSoundMode: () => {
         logEvent('clientToolCalled', { toolName: 'enterSoundMode' });
         setSoundMode(true);
+        setPictureMode(false);
+        setCurrentAnimalEmoji(null);
         return 'Entering sound mode!';
+      },
+      enterPictureMode: () => {
+        setPictureMode(true);
+        setSoundMode(false);
+        return 'Entering picture mode!';
+      },
+      getRandomAnimalName: generateAnimal,
+      showAnimalEmoji: ({ animal }: { animal?: string }) => {
+        const emoji = getAnimalEmoji(animal);
+        if (emoji) {
+          setCurrentAnimalEmoji({ animal: animal, emoji });
+          return `Showing ${animal} emoji: ${emoji}`;
+        }
+
+        return `Could not find emoji for ${animal}`;
       },
       playAnimalSound: async ({ animal, random }: { animal?: string; random?: boolean }) => {
         logEvent('clientToolCalled', { toolName: 'playAnimalSound', parameters: { animal, random } });
-        
+
         // Lower conversation volume to 0.1 while playing sound
         setConversationVolume(0.1);
         
@@ -194,8 +215,11 @@ export default function Index() {
         logEvent('sessionStartAttempt', { childAge });
         setStarted(true);
 
-        // Get signed URL from our API with age parameter
-        const response = await fetch(`/api/conversation?age=${childAge}`);
+        // Determine current mode
+        const mode = pictureMode ? 'picture' : soundMode ? 'sound' : 'none';
+
+        // Get signed URL from our API with age and mode parameters
+        const response = await fetch(`/api/conversation?age=${childAge}&mode=${mode}`);
         const data = await response.json();
 
         if (data.signedUrl) {
@@ -248,7 +272,8 @@ export default function Index() {
       // Resume conversation
       logEvent('sessionResume');
       if (conversation.status === 'disconnected') {
-        const response = await fetch(`/api/conversation?age=${childAge}`);
+        const mode = pictureMode ? 'picture' : soundMode ? 'sound' : 'none';
+        const response = await fetch(`/api/conversation?age=${childAge}&mode=${mode}`);
         const data = await response.json();
         if (data.signedUrl) {
           await conversation.startSession({
@@ -263,7 +288,7 @@ export default function Index() {
       await conversation.endSession();
       setIsPaused(true);
     }
-  }, [isPaused, conversation, childAge]);
+  }, [isPaused, conversation, childAge, pictureMode, soundMode]);
 
   return (
     <div style={{
@@ -285,9 +310,9 @@ export default function Index() {
         marginBottom: "40px",
         zIndex: 1
       }}>
-        <img 
-          src="/images/puppet.png" 
-          alt="Agent" 
+        <img
+          src="/images/puppet.png"
+          alt="Agent"
           style={{
             maxWidth: "300px",
             width: "100%",
@@ -295,6 +320,29 @@ export default function Index() {
           }}
         />
       </div>
+
+      {/* Animal emoji display for picture mode */}
+      {pictureMode && currentAnimalEmoji && (
+        <div style={{
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          marginBottom: "30px",
+          zIndex: 1
+        }}>
+          <div style={{
+            fontSize: "150px",
+            lineHeight: "1",
+            background: "white",
+            borderRadius: "20px",
+            padding: "30px 40px",
+            boxShadow: "0 4px 12px rgba(0, 0, 0, 0.1)",
+            animation: "fadeIn 0.3s ease-in"
+          }}>
+            {currentAnimalEmoji.emoji}
+          </div>
+        </div>
+      )}
 
       {/* Two prompt cards */}
       <div style={{
@@ -314,9 +362,9 @@ export default function Index() {
           transform: soundMode ? "scale(1.05)" : "scale(1)",
           filter: soundMode ? "brightness(1.1)" : "brightness(1)",
         }}>
-          <img 
-            src="/images/saysound.png" 
-            alt="Say sound" 
+          <img
+            src="/images/saysound.png"
+            alt="Say sound"
             style={{
               maxWidth: "250px",
               width: "100%",
@@ -359,21 +407,26 @@ export default function Index() {
         </div>
 
         {/* Say Picture Card */}
-        <img 
-          src="/images/saypicture.png" 
-          alt="Say picture" 
+        <img
+          src="/images/saypicture.png"
+          alt="Say picture"
           style={{
             maxWidth: "250px",
             width: "100%",
             height: "auto",
             cursor: "pointer",
-            transition: "transform 0.3s ease"
+            transition: "transform 0.3s ease",
+            transform: pictureMode ? "scale(1.05)" : "scale(1)"
           }}
           onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "scale(1.02)";
+            if (!pictureMode) {
+              e.currentTarget.style.transform = "scale(1.02)";
+            }
           }}
           onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "scale(1)";
+            if (!pictureMode) {
+              e.currentTarget.style.transform = "scale(1)";
+            }
           }}
         />
       </div>
