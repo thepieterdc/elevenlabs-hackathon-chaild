@@ -8,6 +8,38 @@ import {
   waitForAudioToFinish
 } from "~/utils/soundEffects";
 
+// Centralized logging for all ElevenLabs events
+const logEvent = (eventName: string, data?: any) => {
+  const timestamp = new Date().toISOString();
+  const logEntry = {
+    timestamp,
+    event: eventName,
+    data: data || null
+  };
+  
+  console.log(`[ElevenLabs Event] ${eventName}`, logEntry);
+  
+  // Store in window for easy access in console
+  if (typeof window !== 'undefined') {
+    if (!window.elevenLabsLogs) {
+      window.elevenLabsLogs = [];
+    }
+    window.elevenLabsLogs.push(logEntry);
+    
+    // Keep only last 100 logs to prevent memory issues
+    if (window.elevenLabsLogs.length > 100) {
+      window.elevenLabsLogs.shift();
+    }
+  }
+};
+
+// Type declaration for window.elevenLabsLogs
+declare global {
+  interface Window {
+    elevenLabsLogs?: Array<{ timestamp: string; event: string; data: any }>;
+  }
+}
+
 export default function Index() {
   const [started, setStarted] = useState(false);
   const [gameStarted, setGameStarted] = useState(false);
@@ -18,12 +50,87 @@ export default function Index() {
 
   const conversation = useConversation({
     volume: conversationVolume,
+    onConnect: () => {
+      logEvent('onConnect');
+      setGameStarted(true);
+    },
+    onDisconnect: () => {
+      logEvent('onDisconnect');
+      setGameStarted(false);
+    },
+    onError: (error) => {
+      logEvent('onError', { error: error?.message || error, errorObject: error });
+      console.error("Conversation error:", error);
+    },
+    onMessage: (message) => {
+      logEvent('onMessage', { message, messageType: typeof message });
+      
+      // Check if agent is signaling mode switch through messages
+      const messageText = typeof message === 'string' ? message.toLowerCase() : '';
+      
+      // Detect explicit mode switches from agent
+      if (messageText.includes('entering sound mode') || 
+          messageText.includes('switching to sound') ||
+          messageText.includes('sound mode activated')) {
+        setSoundMode(true);
+        logEvent('soundModeActivated', { source: 'message' });
+      }
+    },
+    onAudio: (audioData) => {
+      logEvent('onAudio', { 
+        hasData: !!audioData,
+        dataType: typeof audioData,
+        dataLength: audioData?.length || 0
+      });
+    },
+    onModeChange: (mode) => {
+      logEvent('onModeChange', { mode });
+    },
+    onStatusChange: (status) => {
+      logEvent('onStatusChange', { status });
+    },
+    onCanSendFeedbackChange: (canSend) => {
+      logEvent('onCanSendFeedbackChange', { canSend });
+    },
+    onDebug: (debugInfo) => {
+      logEvent('onDebug', { debugInfo });
+    },
+    onUnhandledClientToolCall: (toolName, parameters) => {
+      logEvent('onUnhandledClientToolCall', { toolName, parameters });
+      console.warn('Unhandled client tool call:', toolName, parameters);
+    },
+    onVadScore: (score) => {
+      logEvent('onVadScore', { score });
+    },
+    onToolCall: async (toolName: string, parameters: any) => {
+      logEvent('onToolCall', { toolName, parameters });
+      
+      // Detect when agent switches to sound mode
+      if (toolName === 'enterSoundMode') {
+        setSoundMode(true);
+        logEvent('soundModeActivated', { source: 'toolCall', toolName });
+      }
+      
+      // Also detect when playAnimalSound is called as an indicator
+      if (toolName === 'playAnimalSound' && !soundMode) {
+        setSoundMode(true);
+        logEvent('soundModeActivated', { source: 'playAnimalSound' });
+      }
+    },
     clientTools: {
       enterSoundMode: () => {
+        setSoundMode(true);
+        console.log('Sound mode activated via tool');
+        return 'Entering sound mode!';
+      },
+      enterSoundMode: () => {
+        logEvent('clientToolCalled', { toolName: 'enterSoundMode' });
         setSoundMode(true);
         return 'Entering sound mode!';
       },
       playAnimalSound: async ({ animal, random }: { animal?: string; random?: boolean }) => {
+        logEvent('clientToolCalled', { toolName: 'playAnimalSound', parameters: { animal, random } });
+        
         // Lower conversation volume to 0.1 while playing sound
         setConversationVolume(0.1);
         
@@ -39,6 +146,7 @@ export default function Index() {
               await new Promise(resolve => setTimeout(resolve, 500));
             }
             setConversationVolume(1.0);
+            logEvent('animalSoundPlayed', { type: 'random' });
             return 'Playing a random animal sound!';
           } else {
             const animalLower = animal.toLowerCase();
@@ -53,6 +161,7 @@ export default function Index() {
                 await new Promise(resolve => setTimeout(resolve, 500));
               }
               setConversationVolume(1.0);
+              logEvent('animalSoundPlayed', { type: 'specific', animal: animalLower });
               return `Playing ${animal} sound!`;
             } else {
               // If animal not found, play random as fallback
@@ -63,10 +172,12 @@ export default function Index() {
                 await new Promise(resolve => setTimeout(resolve, 500));
               }
               setConversationVolume(1.0);
+              logEvent('animalSoundPlayed', { type: 'fallback', requestedAnimal: animalLower });
               return `Animal "${animal}" not found. Playing a random animal sound instead!`;
             }
           }
         } catch (error) {
+          logEvent('animalSoundError', { error: error?.message || error });
           console.error('Error playing animal sound:', error);
           // Ensure volume is restored even on error
           setConversationVolume(1.0);
@@ -74,29 +185,13 @@ export default function Index() {
         }
       },
     },
-    onConnect: () => {
-      console.log("Connected to ElevenLabs");
-      setGameStarted(true);
-    },
-    onDisconnect: () => {
-      console.log("Disconnected");
-      setGameStarted(false);
-    },
-    onError: (error) => console.error("Conversation error:", error),
-    onMessage: (message) => {
-      console.log("Message:", message);
-      // Check if user said "sound" to enter sound mode
-      const messageText = message.toLowerCase();
-      if (messageText.includes('sound') && !soundMode) {
-        setSoundMode(true);
-      }
-    },
   });
 
   // Auto-start conversation when component mounts
   useEffect(() => {
     const startConversation = async () => {
       try {
+        logEvent('sessionStartAttempt', { childAge });
         setStarted(true);
 
         // Get signed URL from our API with age parameter
@@ -104,11 +199,15 @@ export default function Index() {
         const data = await response.json();
 
         if (data.signedUrl) {
+          logEvent('sessionStart', { signedUrl: data.signedUrl.substring(0, 50) + '...' });
           await conversation.startSession({
             signedUrl: data.signedUrl,
           });
+        } else {
+          logEvent('sessionStartFailed', { reason: 'No signedUrl received' });
         }
       } catch (error) {
+        logEvent('sessionStartError', { error: error?.message || error });
         console.error("Failed to start conversation:", error);
         setStarted(false);
       }
@@ -118,11 +217,36 @@ export default function Index() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Expose logs helper function to window for easy debugging
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      (window as any).getElevenLabsLogs = () => {
+        return window.elevenLabsLogs || [];
+      };
+      (window as any).clearElevenLabsLogs = () => {
+        if (window.elevenLabsLogs) {
+          window.elevenLabsLogs = [];
+        }
+      };
+      (window as any).exportElevenLabsLogs = () => {
+        const logs = window.elevenLabsLogs || [];
+        const blob = new Blob([JSON.stringify(logs, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `elevenlabs-logs-${new Date().toISOString()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+    }
+  }, []);
+
   const status = conversation.status;
 
   const togglePause = useCallback(async () => {
     if (isPaused) {
       // Resume conversation
+      logEvent('sessionResume');
       if (conversation.status === 'disconnected') {
         const response = await fetch(`/api/conversation?age=${childAge}`);
         const data = await response.json();
@@ -135,6 +259,7 @@ export default function Index() {
       setIsPaused(false);
     } else {
       // Pause conversation
+      logEvent('sessionPause');
       await conversation.endSession();
       setIsPaused(true);
     }
@@ -183,28 +308,55 @@ export default function Index() {
         zIndex: 1
       }}>
         {/* Say Sound Card */}
-        <img 
-          src="/images/saysound.png" 
-          alt="Say sound" 
-          style={{
-            maxWidth: "250px",
-            width: "100%",
-            height: "auto",
-            cursor: "pointer",
-            transition: "transform 0.3s ease",
-            transform: soundMode ? "scale(1.05)" : "scale(1)"
-          }}
-          onMouseEnter={(e) => {
-            if (!soundMode) {
-              e.currentTarget.style.transform = "scale(1.02)";
-            }
-          }}
-          onMouseLeave={(e) => {
-            if (!soundMode) {
-              e.currentTarget.style.transform = "scale(1)";
-            }
-          }}
-        />
+        <div style={{
+          position: "relative",
+          transition: "transform 0.3s ease, filter 0.3s ease",
+          transform: soundMode ? "scale(1.05)" : "scale(1)",
+          filter: soundMode ? "brightness(1.1)" : "brightness(1)",
+        }}>
+          <img 
+            src="/images/saysound.png" 
+            alt="Say sound" 
+            style={{
+              maxWidth: "250px",
+              width: "100%",
+              height: "auto",
+              cursor: "pointer",
+              transition: "transform 0.3s ease",
+              display: "block"
+            }}
+            onMouseEnter={(e) => {
+              if (!soundMode) {
+                e.currentTarget.style.transform = "scale(1.02)";
+              }
+            }}
+            onMouseLeave={(e) => {
+              if (!soundMode) {
+                e.currentTarget.style.transform = "scale(1)";
+              }
+            }}
+          />
+          {soundMode && (
+            <div style={{
+              position: "absolute",
+              top: "-10px",
+              right: "-10px",
+              background: "#4CAF50",
+              borderRadius: "50%",
+              width: "24px",
+              height: "24px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxShadow: "0 2px 8px rgba(76, 175, 80, 0.4)",
+              animation: "pulse 2s infinite"
+            }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z" fill="white"/>
+              </svg>
+            </div>
+          )}
+        </div>
 
         {/* Say Picture Card */}
         <img 
