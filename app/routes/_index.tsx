@@ -1,22 +1,44 @@
 import { useConversation } from "@elevenlabs/react";
 import { useCallback, useState } from "react";
-import { 
-  playAnimalSound, 
+import {
+  playAnimalSound,
   getAnimalNames,
   playRandomAnimalSoundAsync,
   playAnimalSoundAsync,
-  waitForAudioToFinish
+  waitForAudioToFinish,
+  getRandomAnimalName,
+  getAnimalEmoji
 } from "~/utils/soundEffects";
+
+type QuizMode = 'sound' | 'emoji';
 
 export default function Index() {
   const [started, setStarted] = useState(false);
   const [gameStarted, setGameStarted] = useState(false);
   const [childAge, setChildAge] = useState(4);
+  const [quizMode, setQuizMode] = useState<QuizMode>('sound');
   const [conversationVolume, setConversationVolume] = useState(1.0);
+  const [currentAnimalEmoji, setCurrentAnimalEmoji] = useState<{ animal: string; emoji: string } | null>(null);
 
   const conversation = useConversation({
     volume: conversationVolume,
     clientTools: {
+      showAnimalEmoji: async ({ animal }: { animal?: string }) => {
+        try {
+          const animalName = animal || getRandomAnimalName();
+          const emoji = getAnimalEmoji(animalName);
+
+          if (!emoji) {
+            return `Animal "${animalName}" not found.`;
+          }
+
+          setCurrentAnimalEmoji({ animal: animalName, emoji });
+          return `Showing ${animalName} emoji: ${emoji}`;
+        } catch (error) {
+          console.error('Error showing animal emoji:', error);
+          return 'Sorry, I had trouble showing the emoji.';
+        }
+      },
       playAnimalSound: async ({ animal, random }: { animal?: string; random?: boolean }) => {
         // Lower conversation volume to 0.1 while playing sound
         setConversationVolume(0.1);
@@ -72,14 +94,18 @@ export default function Index() {
       console.log("Connected to ElevenLabs");
       setGameStarted(true);
 
-      // Send age context to the agent
+      // Send age and mode context to the agent
       setTimeout(() => {
-        conversation.sendUserMessage(`Child's age is ${childAge} years old`);
+        const modeText = quizMode === 'sound'
+          ? 'We are playing the SOUND quiz. Use the playAnimalSound tool to play animal sounds for the child to guess.'
+          : 'We are playing the EMOJI quiz. Use the showAnimalEmoji tool to show animal emojis for the child to guess.';
+        conversation.sendUserMessage(`Child's age is ${childAge} years old. ${modeText}`);
       }, 500);
     },
     onDisconnect: () => {
       console.log("Disconnected");
       setGameStarted(false);
+      setCurrentAnimalEmoji(null);
     },
     onError: (error) => console.error("Conversation error:", error),
     onMessage: (message) => console.log("Message:", message),
@@ -89,8 +115,8 @@ export default function Index() {
     try {
       setStarted(true);
 
-      // Get signed URL from our API with age parameter
-      const response = await fetch(`/api/conversation?age=${childAge}`);
+      // Get signed URL from our API with age and mode parameters
+      const response = await fetch(`/api/conversation?age=${childAge}&mode=${quizMode}`);
       const data = await response.json();
 
       if (data.signedUrl) {
@@ -102,11 +128,12 @@ export default function Index() {
       console.error("Failed to start quiz:", error);
       setStarted(false);
     }
-  }, [conversation, childAge]);
+  }, [conversation, childAge, quizMode]);
 
   const stopQuiz = useCallback(async () => {
     await conversation.endSession();
     setStarted(false);
+    setCurrentAnimalEmoji(null);
   }, [conversation]);
 
   const status = conversation.status;
@@ -142,7 +169,7 @@ export default function Index() {
           margin: "0 0 10px 0",
           color: "#667eea"
         }}>
-          Animal Sounds Quiz
+          Animal Quiz
         </h1>
 
         <p style={{
@@ -152,9 +179,13 @@ export default function Index() {
           lineHeight: "1.6"
         }}>
           {!started
-            ? "Listen to animal sounds and guess who makes them!"
+            ? quizMode === 'sound'
+              ? "Listen to animal sounds and guess who makes them!"
+              : "Look at animal emojis and guess what they are!"
             : gameStarted
-              ? "Listen carefully and say the animal's name!"
+              ? currentAnimalEmoji
+                ? "Look at the emoji and say the animal's name!"
+                : "Listen carefully and say the animal's name!"
               : "Getting ready..."}
         </p>
 
@@ -203,6 +234,63 @@ export default function Index() {
             <div style={{
               background: "#f8f9ff",
               borderRadius: "20px",
+              padding: "25px",
+              marginBottom: "20px",
+              fontSize: "16px",
+              color: "#555"
+            }}>
+              <div style={{ fontWeight: "bold", marginBottom: "15px", color: "#667eea", fontSize: "18px" }}>
+                Quiz Mode
+              </div>
+              <div style={{ display: "flex", gap: "15px" }}>
+                <button
+                  onClick={() => setQuizMode('sound')}
+                  style={{
+                    flex: 1,
+                    padding: "20px",
+                    borderRadius: "15px",
+                    border: quizMode === 'sound' ? "3px solid #667eea" : "3px solid #ddd",
+                    background: quizMode === 'sound' ? "#e8f0fe" : "white",
+                    cursor: "pointer",
+                    transition: "all 0.2s",
+                    fontSize: "16px",
+                    fontWeight: quizMode === 'sound' ? "bold" : "normal",
+                    color: quizMode === 'sound' ? "#667eea" : "#666"
+                  }}
+                >
+                  <div style={{ fontSize: "32px", marginBottom: "8px" }}>🔊</div>
+                  <div>Sound Quiz</div>
+                  <div style={{ fontSize: "12px", marginTop: "5px", opacity: 0.8 }}>
+                    Listen to animal sounds
+                  </div>
+                </button>
+                <button
+                  onClick={() => setQuizMode('emoji')}
+                  style={{
+                    flex: 1,
+                    padding: "20px",
+                    borderRadius: "15px",
+                    border: quizMode === 'emoji' ? "3px solid #667eea" : "3px solid #ddd",
+                    background: quizMode === 'emoji' ? "#e8f0fe" : "white",
+                    cursor: "pointer",
+                    transition: "all 0.2s",
+                    fontSize: "16px",
+                    fontWeight: quizMode === 'emoji' ? "bold" : "normal",
+                    color: quizMode === 'emoji' ? "#667eea" : "#666"
+                  }}
+                >
+                  <div style={{ fontSize: "32px", marginBottom: "8px" }}>🐾</div>
+                  <div>Emoji Quiz</div>
+                  <div style={{ fontSize: "12px", marginTop: "5px", opacity: 0.8 }}>
+                    Guess from emojis
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div style={{
+              background: "#f8f9ff",
+              borderRadius: "20px",
               padding: "20px",
               marginBottom: "30px",
               fontSize: "16px",
@@ -212,9 +300,19 @@ export default function Index() {
               <div style={{ fontWeight: "bold", marginBottom: "10px", color: "#667eea" }}>
                 How to play:
               </div>
-              <div style={{ marginBottom: "8px" }}>🔊 Listen to the animal sound</div>
-              <div style={{ marginBottom: "8px" }}>🗣️ Say what animal you think it is</div>
-              <div style={{ marginBottom: "8px" }}>⭐ Get points for correct answers!</div>
+              {quizMode === 'sound' ? (
+                <>
+                  <div style={{ marginBottom: "8px" }}>🔊 Listen to the animal sound</div>
+                  <div style={{ marginBottom: "8px" }}>🗣️ Say what animal you think it is</div>
+                  <div style={{ marginBottom: "8px" }}>⭐ Get points for correct answers!</div>
+                </>
+              ) : (
+                <>
+                  <div style={{ marginBottom: "8px" }}>👀 Look at the animal emoji</div>
+                  <div style={{ marginBottom: "8px" }}>🗣️ Say the animal's name</div>
+                  <div style={{ marginBottom: "8px" }}>⭐ Get points for correct answers!</div>
+                </>
+              )}
             </div>
 
             <button
@@ -239,6 +337,32 @@ export default function Index() {
           </>
         ) : (
           <div>
+            {currentAnimalEmoji && (
+              <div style={{
+                background: "linear-gradient(135deg, #ffeaa7 0%, #fdcb6e 100%)",
+                borderRadius: "20px",
+                padding: "40px",
+                marginBottom: "20px",
+                border: "3px solid #fdcb6e"
+              }}>
+                <div style={{
+                  fontSize: "120px",
+                  marginBottom: "10px",
+                  textAlign: "center"
+                }}>
+                  {currentAnimalEmoji.emoji}
+                </div>
+                <div style={{
+                  fontSize: "20px",
+                  fontWeight: "bold",
+                  color: "#d63031",
+                  textAlign: "center"
+                }}>
+                  What animal is this?
+                </div>
+              </div>
+            )}
+
             <div style={{
               background: gameStarted ? "#e8f5e9" : "#fff3e0",
               borderRadius: "20px",

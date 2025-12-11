@@ -15,6 +15,19 @@ export const ANIMAL_SOUNDS = [
   'whale.mp3',
 ] as const;
 
+/**
+ * Map of animal names to their emoji representations
+ */
+export const ANIMAL_EMOJIS: Record<string, string> = {
+  cat: '🐱',
+  dog: '🐶',
+  donkey: '🫏',
+  elephant: '🐘',
+  owl: '🦉',
+  snake: '🐍',
+  whale: '🐋',
+};
+
 export type AnimalSound = typeof ANIMAL_SOUNDS[number];
 
 /**
@@ -182,5 +195,23 @@ export function preloadSoundEffects(soundNames: string[]): void {
     const audio = new Audio(`/sounds/${soundName}`);
     audio.preload = 'auto';
   });
+}
+
+/**
+ * Get a random animal name from available animals
+ * @returns Random animal name
+ */
+export function getRandomAnimalName(): string {
+  const animals = getAnimalNames();
+  return animals[Math.floor(Math.random() * animals.length)];
+}
+
+/**
+ * Get emoji for a specific animal
+ * @param animalName - Name of the animal
+ * @returns Emoji string or undefined if not found
+ */
+export function getAnimalEmoji(animalName: string): string | undefined {
+  return ANIMAL_EMOJIS[animalName.toLowerCase()];
 }
 
