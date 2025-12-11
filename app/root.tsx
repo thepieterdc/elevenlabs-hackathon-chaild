@@ -5,12 +5,11 @@ import {
   Scripts,
   ScrollRestoration,
 } from "@remix-run/react";
-import type { LinksFunction } from "@remix-run/node";
-import stylesheet from "~/styles.css?url";
+import styles from "./styles.css?url";
 
-export const links: LinksFunction = () => [
-  { rel: "stylesheet", href: stylesheet },
-];
+export function links() {
+  return [{ rel: "stylesheet", href: styles }];
+}
 
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
