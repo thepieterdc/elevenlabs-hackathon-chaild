@@ -1,5 +1,5 @@
 import { useConversation } from "@elevenlabs/react";
-import { useCallback, useState } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { 
   playAnimalSound, 
   getAnimalNames,
@@ -13,10 +13,16 @@ export default function Index() {
   const [gameStarted, setGameStarted] = useState(false);
   const [childAge, setChildAge] = useState(4);
   const [conversationVolume, setConversationVolume] = useState(1.0);
+  const [soundMode, setSoundMode] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
 
   const conversation = useConversation({
     volume: conversationVolume,
     clientTools: {
+      enterSoundMode: () => {
+        setSoundMode(true);
+        return 'Entering sound mode!';
+      },
       playAnimalSound: async ({ animal, random }: { animal?: string; random?: boolean }) => {
         // Lower conversation volume to 0.1 while playing sound
         setConversationVolume(0.1);
@@ -71,215 +77,189 @@ export default function Index() {
     onConnect: () => {
       console.log("Connected to ElevenLabs");
       setGameStarted(true);
-
-      // Send age context to the agent
-      setTimeout(() => {
-        conversation.sendUserMessage(`Child's age is ${childAge} years old`);
-      }, 500);
     },
     onDisconnect: () => {
       console.log("Disconnected");
       setGameStarted(false);
     },
     onError: (error) => console.error("Conversation error:", error),
-    onMessage: (message) => console.log("Message:", message),
+    onMessage: (message) => {
+      console.log("Message:", message);
+      // Check if user said "sound" to enter sound mode
+      const messageText = message.toLowerCase();
+      if (messageText.includes('sound') && !soundMode) {
+        setSoundMode(true);
+      }
+    },
   });
 
-  const startQuiz = useCallback(async () => {
-    try {
-      setStarted(true);
+  // Auto-start conversation when component mounts
+  useEffect(() => {
+    const startConversation = async () => {
+      try {
+        setStarted(true);
 
-      // Get signed URL from our API with age parameter
-      const response = await fetch(`/api/conversation?age=${childAge}`);
-      const data = await response.json();
+        // Get signed URL from our API with age parameter
+        const response = await fetch(`/api/conversation?age=${childAge}`);
+        const data = await response.json();
 
-      if (data.signedUrl) {
-        await conversation.startSession({
-          signedUrl: data.signedUrl,
-        });
+        if (data.signedUrl) {
+          await conversation.startSession({
+            signedUrl: data.signedUrl,
+          });
+        }
+      } catch (error) {
+        console.error("Failed to start conversation:", error);
+        setStarted(false);
       }
-    } catch (error) {
-      console.error("Failed to start quiz:", error);
-      setStarted(false);
-    }
-  }, [conversation, childAge]);
+    };
 
-  const stopQuiz = useCallback(async () => {
-    await conversation.endSession();
-    setStarted(false);
-  }, [conversation]);
+    startConversation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const status = conversation.status;
+
+  const togglePause = useCallback(async () => {
+    if (isPaused) {
+      // Resume conversation
+      if (conversation.status === 'disconnected') {
+        const response = await fetch(`/api/conversation?age=${childAge}`);
+        const data = await response.json();
+        if (data.signedUrl) {
+          await conversation.startSession({
+            signedUrl: data.signedUrl,
+          });
+        }
+      }
+      setIsPaused(false);
+    } else {
+      // Pause conversation
+      await conversation.endSession();
+      setIsPaused(true);
+    }
+  }, [isPaused, conversation, childAge]);
 
   return (
     <div style={{
       minHeight: "100vh",
-      background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+      background: "#FFFAEB",
       display: "flex",
+      flexDirection: "column",
       alignItems: "center",
       justifyContent: "center",
       fontFamily: "system-ui, -apple-system, sans-serif",
-      padding: "20px"
+      padding: "20px",
+      position: "relative"
     }}>
+      {/* Puppet character at the top */}
       <div style={{
-        background: "white",
-        borderRadius: "30px",
-        padding: "60px 40px",
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "center",
+        marginBottom: "40px",
+        zIndex: 1
+      }}>
+        <img 
+          src="/images/puppet.png" 
+          alt="Agent" 
+          style={{
+            maxWidth: "300px",
+            width: "100%",
+            height: "auto"
+          }}
+        />
+      </div>
+
+      {/* Two prompt cards */}
+      <div style={{
+        display: "flex",
+        gap: "20px",
+        justifyContent: "center",
+        alignItems: "center",
+        flexWrap: "wrap",
         maxWidth: "600px",
         width: "100%",
-        textAlign: "center",
-        boxShadow: "0 20px 60px rgba(0,0,0,0.3)"
+        zIndex: 1
       }}>
-        <div style={{
-          fontSize: "64px",
-          marginBottom: "10px"
-        }}>
-          🐾
-        </div>
+        {/* Say Sound Card */}
+        <img 
+          src="/images/saysound.png" 
+          alt="Say sound" 
+          style={{
+            maxWidth: "250px",
+            width: "100%",
+            height: "auto",
+            cursor: "pointer",
+            transition: "transform 0.3s ease",
+            transform: soundMode ? "scale(1.05)" : "scale(1)"
+          }}
+          onMouseEnter={(e) => {
+            if (!soundMode) {
+              e.currentTarget.style.transform = "scale(1.02)";
+            }
+          }}
+          onMouseLeave={(e) => {
+            if (!soundMode) {
+              e.currentTarget.style.transform = "scale(1)";
+            }
+          }}
+        />
 
-        <h1 style={{
-          fontSize: "48px",
-          margin: "0 0 10px 0",
-          color: "#667eea"
-        }}>
-          Animal Sounds Quiz
-        </h1>
-
-        <p style={{
-          fontSize: "20px",
-          color: "#666",
-          marginBottom: "30px",
-          lineHeight: "1.6"
-        }}>
-          {!started
-            ? "Listen to animal sounds and guess who makes them!"
-            : gameStarted
-              ? "Listen carefully and say the animal's name!"
-              : "Getting ready..."}
-        </p>
-
-        {!started ? (
-          <>
-            <div style={{
-              background: "#f8f9ff",
-              borderRadius: "20px",
-              padding: "25px",
-              marginBottom: "20px",
-              fontSize: "16px",
-              color: "#555"
-            }}>
-              <div style={{ fontWeight: "bold", marginBottom: "15px", color: "#667eea", fontSize: "18px" }}>
-                Child's Age
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "20px", marginBottom: "10px" }}>
-                <span style={{ fontSize: "36px", fontWeight: "bold", color: "#667eea", minWidth: "60px" }}>
-                  {childAge}
-                </span>
-                <input
-                  type="range"
-                  min="3"
-                  max="8"
-                  value={childAge}
-                  onChange={(e) => setChildAge(parseInt(e.target.value))}
-                  style={{
-                    flex: 1,
-                    height: "8px",
-                    borderRadius: "4px",
-                    outline: "none",
-                    background: `linear-gradient(to right, #667eea 0%, #667eea ${((childAge - 3) / 5) * 100}%, #ddd ${((childAge - 3) / 5) * 100}%, #ddd 100%)`,
-                    cursor: "pointer",
-                    accentColor: "#667eea"
-                  }}
-                />
-                <span style={{ fontSize: "14px", color: "#999", minWidth: "80px" }}>
-                  years old
-                </span>
-              </div>
-              <div style={{ fontSize: "14px", color: "#999", textAlign: "center" }}>
-                {childAge <= 4 ? "Simple animals & sounds" : childAge <= 6 ? "More variety & challenges" : "Complex animals & patterns"}
-              </div>
-            </div>
-
-            <div style={{
-              background: "#f8f9ff",
-              borderRadius: "20px",
-              padding: "20px",
-              marginBottom: "30px",
-              fontSize: "16px",
-              color: "#555",
-              textAlign: "left"
-            }}>
-              <div style={{ fontWeight: "bold", marginBottom: "10px", color: "#667eea" }}>
-                How to play:
-              </div>
-              <div style={{ marginBottom: "8px" }}>🔊 Listen to the animal sound</div>
-              <div style={{ marginBottom: "8px" }}>🗣️ Say what animal you think it is</div>
-              <div style={{ marginBottom: "8px" }}>⭐ Get points for correct answers!</div>
-            </div>
-
-            <button
-              onClick={startQuiz}
-              style={{
-                fontSize: "32px",
-                padding: "20px 60px",
-                background: "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
-                color: "white",
-                border: "none",
-                borderRadius: "50px",
-                cursor: "pointer",
-                fontWeight: "bold",
-                boxShadow: "0 10px 30px rgba(102, 126, 234, 0.4)",
-                transition: "transform 0.2s"
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.05)"}
-              onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"}
-            >
-              Start Playing! 🎮
-            </button>
-          </>
-        ) : (
-          <div>
-            <div style={{
-              background: gameStarted ? "#e8f5e9" : "#fff3e0",
-              borderRadius: "20px",
-              padding: "30px",
-              marginBottom: "30px",
-              border: `3px solid ${gameStarted ? "#4caf50" : "#ff9800"}`
-            }}>
-              <div style={{
-                fontSize: "48px",
-                marginBottom: "15px"
-              }}>
-                {gameStarted ? "🎤" : "⏳"}
-              </div>
-              <div style={{
-                fontSize: "24px",
-                fontWeight: "bold",
-                color: gameStarted ? "#2e7d32" : "#e65100"
-              }}>
-                {status === "connected" ? "Listening for your answer..." : "Connecting..."}
-              </div>
-            </div>
-
-            <button
-              onClick={stopQuiz}
-              style={{
-                fontSize: "24px",
-                padding: "15px 40px",
-                background: "#ff6b6b",
-                color: "white",
-                border: "none",
-                borderRadius: "50px",
-                cursor: "pointer",
-                fontWeight: "bold",
-                boxShadow: "0 10px 30px rgba(255, 107, 107, 0.4)"
-              }}
-            >
-              End Game
-            </button>
-          </div>
-        )}
+        {/* Say Picture Card */}
+        <img 
+          src="/images/saypicture.png" 
+          alt="Say picture" 
+          style={{
+            maxWidth: "250px",
+            width: "100%",
+            height: "auto",
+            cursor: "pointer",
+            transition: "transform 0.3s ease"
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.transform = "scale(1.02)";
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.transform = "scale(1)";
+          }}
+        />
       </div>
+
+      {/* Pause/Play button in top right */}
+      <button
+        onClick={togglePause}
+        style={{
+          position: "absolute",
+          top: "20px",
+          right: "20px",
+          background: "white",
+          border: "none",
+          borderRadius: "50%",
+          width: "50px",
+          height: "50px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          cursor: "pointer",
+          boxShadow: "0 2px 8px rgba(0, 0, 0, 0.15)",
+          transition: "transform 0.2s ease",
+          zIndex: 10
+        }}
+        onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.1)"}
+        onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1)"}
+      >
+        {isPaused ? (
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M8 5V19L19 12L8 5Z" fill="#666"/>
+          </svg>
+        ) : (
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="6" y="4" width="4" height="16" fill="#666"/>
+            <rect x="14" y="4" width="4" height="16" fill="#666"/>
+          </svg>
+        )}
+      </button>
     </div>
   );
 }
