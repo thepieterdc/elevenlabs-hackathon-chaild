@@ -1,12 +1,73 @@
 import { useConversation } from "@elevenlabs/react";
 import { useCallback, useState } from "react";
+import { 
+  playAnimalSound, 
+  getAnimalNames,
+  playRandomAnimalSoundAsync,
+  playAnimalSoundAsync,
+  waitForAudioToFinish
+} from "~/utils/soundEffects";
 
 export default function Index() {
   const [started, setStarted] = useState(false);
   const [gameStarted, setGameStarted] = useState(false);
   const [childAge, setChildAge] = useState(4);
+  const [conversationVolume, setConversationVolume] = useState(1.0);
 
   const conversation = useConversation({
+    volume: conversationVolume,
+    clientTools: {
+      playAnimalSound: async ({ animal, random }: { animal?: string; random?: boolean }) => {
+        // Lower conversation volume to 0.1 while playing sound
+        setConversationVolume(0.1);
+        
+        try {
+          let audioElement: HTMLAudioElement | null = null;
+          
+          if (random || !animal) {
+            audioElement = await playRandomAnimalSoundAsync(0.7);
+            if (audioElement) {
+              await waitForAudioToFinish(audioElement);
+            } else {
+              // If audio failed to play, wait a short moment before restoring volume
+              await new Promise(resolve => setTimeout(resolve, 500));
+            }
+            setConversationVolume(1.0);
+            return 'Playing a random animal sound!';
+          } else {
+            const animalLower = animal.toLowerCase();
+            const availableAnimals = getAnimalNames();
+            
+            // Check if the animal is available
+            if (availableAnimals.includes(animalLower)) {
+              audioElement = await playAnimalSoundAsync(animalLower, 0.7);
+              if (audioElement) {
+                await waitForAudioToFinish(audioElement);
+              } else {
+                await new Promise(resolve => setTimeout(resolve, 500));
+              }
+              setConversationVolume(1.0);
+              return `Playing ${animal} sound!`;
+            } else {
+              // If animal not found, play random as fallback
+              audioElement = await playRandomAnimalSoundAsync(0.7);
+              if (audioElement) {
+                await waitForAudioToFinish(audioElement);
+              } else {
+                await new Promise(resolve => setTimeout(resolve, 500));
+              }
+              setConversationVolume(1.0);
+              return `Animal "${animal}" not found. Playing a random animal sound instead!`;
+            }
+          }
+        } catch (error) {
+          console.error('Error playing animal sound:', error);
+          // Ensure volume is restored even on error
+          setConversationVolume(1.0);
+          return 'Sorry, I had trouble playing the sound.';
+        }
+      },
+    },
     onConnect: () => {
       console.log("Connected to ElevenLabs");
       setGameStarted(true);
