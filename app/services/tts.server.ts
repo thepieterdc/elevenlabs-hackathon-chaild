@@ -1,4 +1,4 @@
-import { ElevenLabsClient } from "@elevenlabs/client";
+import { ElevenLabsClient } from "@elevenlabs/elevenlabs-js";
 import type { AgeRange } from "~/types";
 
 const elevenlabs = new ElevenLabsClient({
@@ -21,22 +21,35 @@ export async function synthesizeSpeech(
 
     const audioStream = await elevenlabs.textToSpeech.convert(voiceId, {
       text,
-      model_id: "eleven_turbo_v2_5",
-      voice_settings: {
+      modelId: "eleven_turbo_v2_5",
+      voiceSettings: {
         stability: 0.5,
-        similarity_boost: 0.75,
+        similarityBoost: 0.75,
         style: 0.5,
-        use_speaker_boost: true,
+        useSpeakerBoost: true,
       },
     });
 
     // Convert stream to buffer
-    const chunks: Buffer[] = [];
-    for await (const chunk of audioStream) {
-      chunks.push(Buffer.from(chunk));
+    const chunks: Uint8Array[] = [];
+    const reader = audioStream.getReader();
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
     }
 
-    return Buffer.concat(chunks);
+    // Combine all chunks into a single Buffer
+    const totalLength = chunks.reduce((acc, chunk) => acc + chunk.length, 0);
+    const result = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      result.set(chunk, offset);
+      offset += chunk.length;
+    }
+
+    return Buffer.from(result);
   } catch (error) {
     console.error("Error synthesizing speech:", error);
     throw new Error("Failed to generate speech");
@@ -46,31 +59,19 @@ export async function synthesizeSpeech(
 export async function streamSpeech(
   text: string,
   ageRange: AgeRange
-): Promise<ReadableStream> {
+): Promise<ReadableStream<Uint8Array>> {
   const voiceId = VOICE_IDS[ageRange];
 
   const audioStream = await elevenlabs.textToSpeech.convert(voiceId, {
     text,
-    model_id: "eleven_turbo_v2_5",
-    voice_settings: {
+    modelId: "eleven_turbo_v2_5",
+    voiceSettings: {
       stability: 0.5,
-      similarity_boost: 0.75,
+      similarityBoost: 0.75,
       style: 0.5,
-      use_speaker_boost: true,
+      useSpeakerBoost: true,
     },
   });
 
-  // Convert async iterable to ReadableStream
-  return new ReadableStream({
-    async start(controller) {
-      try {
-        for await (const chunk of audioStream) {
-          controller.enqueue(chunk);
-        }
-        controller.close();
-      } catch (error) {
-        controller.error(error);
-      }
-    },
-  });
+  return audioStream;
 }
